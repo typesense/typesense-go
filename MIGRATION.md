@@ -271,7 +271,7 @@ In v4, a field left at zero keeps its default:
 - `HealthcheckInterval`, 1 minute
 - the circuit breaker settings, from the `circuit` package defaults
 
-With a partial config and an address that never answers, `Health` gave up after 30 seconds with the v3 behavior, when the dial timeout of Go's default HTTP transport fired. With v4 it gives up after 5 seconds.
+With a partial config, v3 had no timeout for a call whose context has no deadline, such as `Collections().Retrieve`. Against a server that accepted the connection and never answered, the call never returned. Against an address that couldn't be reached, it failed after 30 seconds, when the dial timeout of Go's default HTTP transport fired. In v4 the same call fails after 5 seconds in both cases.
 
 To set a field to zero on purpose, pass its `With*` option after `WithClientConfig`:
 
