@@ -1,6 +1,6 @@
 # typesense-go
 
-[![Build Status](https://cloud.drone.io/api/badges/typesense/typesense-go/status.svg)](https://cloud.drone.io/typesense/typesense-go)
+[![Test](https://github.com/typesense/typesense-go/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/typesense/typesense-go/actions/workflows/tests.yml)
 [![GoReportCard Status](https://goreportcard.com/badge/github.com/typesense/typesense-go/v4)](https://goreportcard.com/report/github.com/typesense/typesense-go/v4)
 [![Go Reference](https://pkg.go.dev/badge/github.com/typesense/typesense-go/v4.svg)](https://pkg.go.dev/github.com/typesense/typesense-go/v4)
 [![GitHub release](https://img.shields.io/github/v/release/typesense/typesense-go)](https://github.com/typesense/typesense-go/releases/latest)
@@ -13,6 +13,8 @@ Go client for the Typesense API: https://github.com/typesense/typesense
 ```
 go get github.com/typesense/typesense-go/v4/typesense
 ```
+
+typesense-go v4 supports Typesense Server 30.2. To upgrade from v3, follow the [migration guide](MIGRATION.md).
 
 ## Usage
 
@@ -79,7 +81,7 @@ You can also find some examples in [integration tests](https://github.com/typese
 			{
 				Name:  "country",
 				Type:  "string",
-				Facet: true,
+				Facet: pointer.True(),
 			},
 		},
 		DefaultSortingField: pointer.String("num_employees"),
@@ -103,7 +105,7 @@ type companyDocument struct {
 }
 
 // doc is a typed document
-doc, err := typesense.GenericCollection[*companyDocument](typesenseClient, collectionName).Document("123").Retrieve(context.Background())
+doc, err := typesense.GenericCollection[*companyDocument](client, "companies").Document("123").Retrieve(context.Background())
 ```
 
 ### Index a document
@@ -121,7 +123,7 @@ doc, err := typesense.GenericCollection[*companyDocument](typesenseClient, colle
 		Country:      "USA",
 	}
 
-	client.Collection("companies").Documents().Create(context.Background(), document)
+	client.Collection("companies").Documents().Create(context.Background(), document, &api.DocumentIndexParameters{})
 ```
 
 ### Upserting a document
@@ -139,7 +141,7 @@ doc, err := typesense.GenericCollection[*companyDocument](typesenseClient, colle
 		Country:      "USA",
 	}
 
-	client.Collection("companies").Documents().Upsert(context.Background(), newDocument)
+	client.Collection("companies").Documents().Upsert(context.Background(), newDocument, &api.DocumentIndexParameters{})
 ```
 
 ### Search a collection
@@ -149,7 +151,7 @@ doc, err := typesense.GenericCollection[*companyDocument](typesenseClient, colle
 		Q:        pointer.String("stark"),
 		QueryBy:  pointer.String("company_name"),
 		FilterBy: pointer.String("num_employees:>100"),
-		SortBy:   &([]string{"num_employees:desc"}),
+		SortBy:   pointer.String("num_employees:desc"),
 	}
 
 	client.Collection("companies").Documents().Search(context.Background(), searchParameters)
@@ -162,11 +164,43 @@ for the supporting multiple `QueryBy` params, you can add `,` after each field
 		Q:        pointer.String("stark"),
 		QueryBy:  pointer.String("company_name, country"),
 		FilterBy: pointer.String("num_employees:>100"),
-		SortBy:   &([]string{"num_employees:desc"}),
+		SortBy:   pointer.String("num_employees:desc"),
 	}
 
 	client.Collection("companies").Documents().Search(context.Background(), searchParameters)
 ```
+
+### Run several searches in one request
+
+`Perform` returns one result per search, in request order. `PerformUnion` merges the hits of every search into one `*api.SearchResult`.
+
+```go
+	searches := api.MultiSearchSearchesParameter{
+		Searches: []api.MultiSearchCollectionParameters{
+			{
+				Collection: pointer.String("companies"),
+				Q:          pointer.String("stark"),
+				QueryBy:    pointer.String("company_name"),
+			},
+			{
+				Collection: pointer.String("companies"),
+				Q:          pointer.String("wayne"),
+				QueryBy:    pointer.String("company_name"),
+			},
+		},
+	}
+
+	client.MultiSearch.Perform(context.Background(), &api.MultiSearchParams{}, searches)
+
+	client.MultiSearch.PerformUnion(context.Background(), &api.MultiSearchParams{PerPage: pointer.Int(10)}, searches)
+```
+
+A union follows these rules:
+
+- The server reads `Page`, `PerPage`, `Offset`, `Limit` and `LimitHits` only from the common parameters in the second argument. It ignores them on each search.
+- Every search sorts on the same number of fields, with the same types in the same order. Otherwise the server answers 400.
+
+When `Union` is true, `Perform` returns an error without sending the request. See [federated and multi-search](https://typesense.org/docs/30.2/api/federated-multi-search.html) for more on unions.
 
 ### Retrieve a document
 
@@ -185,7 +219,7 @@ client.Collection("companies").Document("123").Retrieve(context.Background())
 		NumEmployees: 5500,
 	}
 
-	client.Collection("companies").Document("123").Update(context.Background(), document)
+	client.Collection("companies").Document("123").Update(context.Background(), document, &api.DocumentIndexParameters{})
 ```
 
 ### Delete an individual document
@@ -197,7 +231,7 @@ client.Collection("companies").Document("123").Delete(context.Background())
 ### Delete a bunch of documents
 
 ```go
-filter := &api.DeleteDocumentsParams{FilterBy: "num_employees:>100", BatchSize: 100}
+filter := &api.DeleteDocumentsParams{FilterBy: pointer.String("num_employees:>100"), BatchSize: pointer.Int(100)}
 client.Collection("companies").Documents().Delete(context.Background(), filter)
 ```
 
@@ -210,7 +244,7 @@ client.Collection("companies").Retrieve(context.Background())
 ### Export documents from a collection
 
 ```go
-client.Collection("companies").Documents().Export(context.Background())
+client.Collection("companies").Documents().Export(context.Background(), &api.ExportDocumentsParams{})
 ```
 
 ### Import documents into a collection
@@ -234,7 +268,7 @@ Import an array of documents:
 		},
 	}
 	params := &api.ImportDocumentsParams{
-		Action:    pointer.String("create"),
+		Action:    pointer.Any(api.IndexActionCreate),
 		BatchSize: pointer.Int(40),
 	}
 
@@ -245,7 +279,7 @@ Import a JSONL file:
 
 ```go
 	params := &api.ImportDocumentsParams{
-		Action:    pointer.String("create"),
+		Action:    pointer.Any(api.IndexActionCreate),
 		BatchSize: pointer.Int(40),
 	}
 	importBody, err := os.Open("documents.jsonl")
@@ -257,7 +291,90 @@ Import a JSONL file:
 ### List all collections
 
 ```go
-client.Collections().Retrieve(context.Background())
+client.Collections().Retrieve(context.Background(), &api.GetCollectionsParams{})
+```
+
+### Create an analytics rule
+
+An analytics rule tells the server which events to record for a collection. This rule records click events on `companies`:
+
+```go
+	rule := &api.AnalyticsRuleCreate{
+		Name:       "company-clicks",
+		Type:       api.AnalyticsRuleTypeLog,
+		EventType:  "click",
+		Collection: "companies",
+	}
+	client.Analytics().Rules().Create(context.Background(), rule)
+```
+
+When the server rejects the rule, `Create` returns `*typesense.HTTPError`. A second rule with the same name gets status 400 and `Rule already exists`.
+
+`api.AnalyticsRuleTypeCounter`, `api.AnalyticsRuleTypePopularQueries` and `api.AnalyticsRuleTypeNohitsQueries` need `Params` as well. A counter rule needs `CounterField` and a `Weight` above 0. The two query rules need a `DestinationCollection` that exists and a `Limit` above 0. See [analytics and query suggestions](https://typesense.org/docs/30.2/api/analytics-query-suggestions.html) for what each type records.
+
+### Create several analytics rules
+
+```go
+	responses, err := client.Analytics().Rules().CreateMany(context.Background(), []*api.AnalyticsRuleCreate{
+		{Name: "company-visits", Type: api.AnalyticsRuleTypeLog, EventType: "visit", Collection: "companies"},
+		{Name: "company-conversions", Type: api.AnalyticsRuleTypeLog, EventType: "conversion", Collection: "companies"},
+	})
+	// error handling ...
+	for i, response := range responses {
+		if response.Error != "" {
+			fmt.Printf("rule %d was rejected: %s\n", i, response.Error)
+		}
+	}
+```
+
+The server answers 200 even when it rejects some of the rules. Responses come back in request order, and a rejected rule has `Error` set. The server creates the other rules anyway.
+
+### Create or update an analytics rule
+
+`Upsert` creates the rule, or merges the request into the stored rule with that name. An update can't change `Type`, `Collection` or `EventType`.
+
+```go
+	rule := &api.AnalyticsRuleCreate{
+		Name:       "company-clicks",
+		Type:       api.AnalyticsRuleTypeLog,
+		EventType:  "click",
+		Collection: "companies",
+		RuleTag:    pointer.String("homepage"),
+	}
+	client.Analytics().Rules().Upsert(context.Background(), "company-clicks", rule)
+```
+
+### List analytics rules
+
+Pass `nil` to list every rule, or a `RuleTag` to list only the rules with that tag:
+
+```go
+client.Analytics().Rules().Retrieve(context.Background(), nil)
+
+client.Analytics().Rules().Retrieve(context.Background(), &api.RetrieveAnalyticsRulesParams{RuleTag: pointer.String("homepage")})
+```
+
+### Retrieve an analytics rule
+
+```go
+client.Analytics().Rule("company-clicks").Retrieve(context.Background())
+```
+
+When no rule has that name, the server answers 400 with `Rule not found`, and `Retrieve` returns `*typesense.HTTPError`.
+
+### Update an analytics rule
+
+`Update` merges the fields you set into the stored rule. When no rule has that name, the server answers 400 and `Update` returns `*typesense.HTTPError`. Use `Rules().Upsert` to create a rule.
+
+```go
+	update := &api.AnalyticsRuleUpdate{RuleTag: pointer.String("search-page")}
+	client.Analytics().Rule("company-clicks").Update(context.Background(), update)
+```
+
+### Delete an analytics rule
+
+```go
+client.Analytics().Rule("company-clicks").Delete(context.Background())
 ```
 
 ### Drop a collection
@@ -273,7 +390,7 @@ client.Collection("companies").Delete(context.Background())
 		Description: "Search-only key.",
 		Actions:     []string{"documents:search"},
 		Collections: []string{"companies"},
-		ExpiresAt:   time.Now().AddDate(0, 6, 0).Unix(),
+		ExpiresAt:   pointer.Int64(time.Now().AddDate(0, 6, 0).Unix()),
 	}
 
 	client.Keys().Create(context.Background(), keySchema)
@@ -297,51 +414,89 @@ client.Keys().Retrieve(context.Background())
 client.Key(1).Delete(context.Background())
 ```
 
-### Create or update an override
+### Create or update a curation set
+
+A curation set holds rules that pin or hide documents for matching queries. The server applies a curation set to each collection that lists it in `curation_sets`. The generated `api.CollectionSchema` has no field for `curation_sets` yet. Step 5 of the [migration guide](MIGRATION.md#5-move-overrides-to-a-curation-set) sets it with a raw request. See [curation](https://typesense.org/docs/30.2/api/curation.html) for the rule options.
 
 ```go
-	override := &api.SearchOverrideSchema{
-		Rule: api.SearchOverrideRule{
-			Query: "apple",
-			Match: "exact",
-		},
-		Includes: []api.SearchOverrideInclude{
+	curationSet := &api.CurationSetCreateSchema{
+		Items: []api.CurationItemCreateSchema{
 			{
-				Id:       "422",
-				Position: 1,
-			},
-			{
-				Id:       "54",
-				Position: 2,
-			},
-		},
-		Excludes: []api.SearchOverrideExclude{
-			{
-				Id: "287",
+				Id: pointer.String("customize-apple"),
+				Rule: api.CurationRule{
+					Query: pointer.String("apple"),
+					Match: pointer.Any(api.CurationRuleMatchExact),
+				},
+				Includes: &[]api.CurationInclude{
+					{
+						Id:       "422",
+						Position: 1,
+					},
+					{
+						Id:       "54",
+						Position: 2,
+					},
+				},
+				Excludes: &[]api.CurationExclude{
+					{
+						Id: "287",
+					},
+				},
 			},
 		},
 	}
 
-	client.Collection("companies").Overrides().Upsert(context.Background(), "customize-apple", override)
+	client.CurationSets().Upsert(context.Background(), "company-curations", curationSet)
 ```
 
-### List all overrides
+### Create or update a curation set item
 
 ```go
-client.Collection("companies").Overrides().Retrieve(context.Background())
+	item := &api.CurationItemCreateSchema{
+		Rule: api.CurationRule{
+			Query: pointer.String("phone"),
+			Match: pointer.Any(api.CurationRuleMatchContains),
+		},
+		Excludes: &[]api.CurationExclude{{Id: "287"}},
+	}
+	client.CurationSet("company-curations").Item("hide-287").Upsert(context.Background(), item)
 ```
 
-### Delete an override
+### Retrieve a curation set
 
 ```go
-client.Collection("companies").Override("customize-apple").Delete(context.Background())
+client.CurationSet("company-curations").Retrieve(context.Background())
+```
+
+### List all curation sets
+
+```go
+client.CurationSets().Retrieve(context.Background())
+```
+
+### List the items of a curation set
+
+```go
+client.CurationSet("company-curations").Items().Retrieve(context.Background())
+```
+
+### Delete a curation set item
+
+```go
+client.CurationSet("company-curations").Item("hide-287").Delete(context.Background())
+```
+
+### Delete a curation set
+
+```go
+client.CurationSet("company-curations").Delete(context.Background())
 ```
 
 ### Create or Update an alias
 
 ```go
 	body := &api.CollectionAliasSchema{CollectionName: "companies_june11"}
-	client.Aliases().Upsert("companies", body)
+	client.Aliases().Upsert(context.Background(), "companies", body)
 ```
 
 ### Retrieve an alias
@@ -362,41 +517,54 @@ client.Aliases().Retrieve(context.Background())
 client.Alias("companies").Delete(context.Background())
 ```
 
-### Create or update a multi-way synonym
+### Create or update a synonym set
+
+A synonym set holds synonym rules. A search uses the synonym sets in its collection's `SynonymSets` field, plus any it names in the `SynonymSets` search parameter. See [synonyms](https://typesense.org/docs/30.2/api/synonyms.html) for the rule options.
 
 ```go
-	synonym := &api.SearchSynonymSchema{
-		Synonyms: []string{"blazer", "coat", "jacket"},
+	synonymSet := &api.SynonymSetCreateSchema{
+		Items: []api.SynonymItemSchema{
+			{
+				Id:       "coat-synonyms",
+				Synonyms: []string{"blazer", "coat", "jacket"},
+			},
+		},
 	}
-	client.Collection("products").Synonyms().Upsert(context.Background(), "coat-synonyms", synonym)
+	client.SynonymSets().Upsert(context.Background(), "clothing-synonyms", synonymSet)
 ```
 
-### Create or update a one-way synonym
+### Create or update a one-way synonym in a synonym set
 
 ```go
-	synonym := &api.SearchSynonymSchema{
-		Root:     "blazer",
+	synonym := &api.SynonymItemUpsertSchema{
+		Root:     pointer.String("blazer"),
 		Synonyms: []string{"blazer", "coat", "jacket"},
 	}
-	client.Collection("products").Synonyms().Upsert(context.Background(), "coat-synonyms", synonym)
+	client.SynonymSet("clothing-synonyms").Item("coat-synonyms").Upsert(context.Background(), synonym)
 ```
 
 ### Retrieve a synonym
 
 ```go
-client.Collection("products").Synonym("coat-synonyms").Retrieve(context.Background())
+client.SynonymSet("clothing-synonyms").Item("coat-synonyms").Retrieve(context.Background())
 ```
 
-### List all synonyms
+### List all synonyms in a synonym set
 
 ```go
-client.Collection("products").Synonyms().Retrieve(context.Background())
+client.SynonymSet("clothing-synonyms").Items().Retrieve(context.Background())
 ```
 
 ### Delete a synonym
 
 ```go
-client.Collection("products").Synonym("coat-synonyms").Delete(context.Background())
+client.SynonymSet("clothing-synonyms").Item("coat-synonyms").Delete(context.Background())
+```
+
+### Delete a synonym set
+
+```go
+client.SynonymSet("clothing-synonyms").Delete(context.Background())
 ```
 
 ### Create or update a stopwords set
@@ -434,7 +602,7 @@ preset := &api.PresetUpsertSchema{}
 preset.Value.FromMultiSearchSearchesParameter(api.MultiSearchSearchesParameter{
 		Searches: []api.MultiSearchCollectionParameters{
 			{
-				Collection: "books",
+				Collection: pointer.String("books"),
 			},
 		},
 	})
