@@ -102,6 +102,8 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 
 		// On a connection error, status 0 or a 5xx, retry with the next node
 		if err != nil || response.StatusCode < 1 || response.StatusCode >= 500 {
+			// only the last failed response is returned, so release the previous one
+			closeResponseBody(lastResponse)
 			lastResponse = response
 			lastError = err
 
@@ -115,11 +117,18 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 			// Treat any status code > 0 and < 500 to be an indication that node is healthy
 			// We exclude 0 since some clients return 0 when request fails
 			setNodeHealthCheck(node, HEALTHY)
+			closeResponseBody(lastResponse)
 			return response, err
 		}
 	}
 
 	return lastResponse, lastError
+}
+
+func closeResponseBody(res *http.Response) {
+	if res != nil && res.Body != nil {
+		res.Body.Close()
+	}
 }
 
 // unreplayableBody wraps a request body that net/http can't replay. The

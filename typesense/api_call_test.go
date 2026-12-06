@@ -714,3 +714,55 @@ func TestApiCallTreatsStatusZeroAsAFailedAttempt(t *testing.T) {
 		})
 	}
 }
+
+type closeTrackingBody struct {
+	io.Reader
+	closed bool
+}
+
+func (b *closeTrackingBody) Close() error {
+	b.closed = true
+	return nil
+}
+
+func TestApiCallClosesTheBodyOfIntermediateFailedResponses(t *testing.T) {
+	tests := []struct {
+		name       string
+		statuses   []int
+		wantClosed []bool
+	}{
+		{name: "every node fails with 5xx", statuses: []int{503, 502, 500}, wantClosed: []bool{true, true, false}},
+		{name: "a later node succeeds", statuses: []int{503, 200}, wantClosed: []bool{true, false}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			bodies := make([]*closeTrackingBody, 0, len(test.statuses))
+			attempt := 0
+			apiCall := NewAPICall(
+				doerFunc(func(r *http.Request) (*http.Response, error) {
+					body := &closeTrackingBody{Reader: strings.NewReader("error body")}
+					bodies = append(bodies, body)
+					status := test.statuses[attempt]
+					attempt++
+					return &http.Response{StatusCode: status, Body: body, Request: r}, nil
+				}),
+				&ClientConfig{
+					Nodes:         []string{"http://node-a", "http://node-b", "http://node-c"},
+					NumRetries:    len(test.statuses),
+					RetryInterval: time.Millisecond,
+				},
+			)
+
+			res, err := apiCall.Do(newHTTPRequest(t))
+			require.NoError(t, err)
+			require.NotNil(t, res)
+			assert.Equal(t, test.statuses[len(test.statuses)-1], res.StatusCode)
+
+			require.Len(t, bodies, len(test.statuses))
+			for i, want := range test.wantClosed {
+				assert.Equal(t, want, bodies[i].closed, "body of attempt %d", i)
+			}
+		})
+	}
+}
