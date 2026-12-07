@@ -796,3 +796,39 @@ func TestApiCallClosesTheBodyOfIntermediateFailedResponses(t *testing.T) {
 		})
 	}
 }
+
+func TestApiCallClosesAFailedResponseBeforeRetrying(t *testing.T) {
+	requestURLHistory := make([]string, 0, 2)
+
+	servers, serverURLs := instantiateServers([]serverHandler{
+		func(w http.ResponseWriter, r *http.Request) {
+			appendHistory(&requestURLHistory, r)
+			w.WriteHeader(503)
+			_, _ = w.Write([]byte("overloaded"))
+		},
+	})
+	defer servers[0].Close()
+
+	// The retry goes to the same node and needs the connection the first 503 holds.
+	transport := &http.Transport{MaxConnsPerHost: 1}
+	defer transport.CloseIdleConnections()
+	apiCall := NewAPICall(
+		&http.Client{Transport: transport},
+		&ClientConfig{
+			Nodes:         serverURLs,
+			NumRetries:    2,
+			RetryInterval: time.Millisecond,
+		},
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	res, err := apiCall.Do(newHTTPRequest(t).WithContext(ctx))
+	require.NoError(t, err)
+	defer res.Body.Close()
+	assert.Equal(t, 503, res.StatusCode)
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	assert.Equal(t, "overloaded", string(body))
+	assert.Equal(t, []string{serverURLs[0], serverURLs[0]}, requestURLHistory)
+}
