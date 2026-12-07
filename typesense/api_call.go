@@ -82,6 +82,7 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 		if req.GetBody != nil {
 			body, err := req.GetBody()
 			if err != nil {
+				closeResponseBody(lastResponse)
 				return nil, err
 			}
 			req.Body = body
@@ -97,6 +98,7 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 
 		// return early if request is aborted
 		if errors.Is(err, context.Canceled) {
+			closeResponseBody(lastResponse)
 			return nil, err
 		}
 
