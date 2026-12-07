@@ -714,3 +714,85 @@ func TestApiCallTreatsStatusZeroAsAFailedAttempt(t *testing.T) {
 		})
 	}
 }
+
+type closeTrackingBody struct {
+	io.Reader
+	closed bool
+}
+
+func (b *closeTrackingBody) Close() error {
+	b.closed = true
+	return nil
+}
+
+func TestApiCallClosesTheBodyOfIntermediateFailedResponses(t *testing.T) {
+	tests := []struct {
+		name       string
+		statuses   []int
+		wantClosed []bool
+		// getBodyErr is returned by req.GetBody from its second call on.
+		getBodyErr error
+		// doErr is returned by the doer once statuses run out.
+		doErr error
+	}{
+		{name: "every node fails with 5xx", statuses: []int{503, 502, 500}, wantClosed: []bool{true, true, false}},
+		{name: "a later node succeeds", statuses: []int{503, 200}, wantClosed: []bool{true, false}},
+		{name: "the request is canceled on retry", statuses: []int{503}, wantClosed: []bool{true}, doErr: context.Canceled},
+		{name: "GetBody fails on retry", statuses: []int{503}, wantClosed: []bool{true}, getBodyErr: errors.New("get body failed")},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			bodies := make([]*closeTrackingBody, 0, len(test.statuses))
+			attempt := 0
+			apiCall := NewAPICall(
+				doerFunc(func(r *http.Request) (*http.Response, error) {
+					if attempt == len(test.statuses) {
+						return nil, test.doErr
+					}
+					body := &closeTrackingBody{Reader: strings.NewReader("error body")}
+					bodies = append(bodies, body)
+					status := test.statuses[attempt]
+					attempt++
+					return &http.Response{StatusCode: status, Body: body, Request: r}, nil
+				}),
+				&ClientConfig{
+					Nodes:         []string{"http://node-a", "http://node-b", "http://node-c"},
+					NumRetries:    max(len(test.statuses), 2),
+					RetryInterval: time.Millisecond,
+				},
+			)
+
+			req := newHTTPRequest(t)
+			if test.getBodyErr != nil {
+				calls := 0
+				req.GetBody = func() (io.ReadCloser, error) {
+					calls++
+					if calls > 1 {
+						return nil, test.getBodyErr
+					}
+					return http.NoBody, nil
+				}
+			}
+
+			res, err := apiCall.Do(req)
+			wantErr := test.doErr
+			if test.getBodyErr != nil {
+				wantErr = test.getBodyErr
+			}
+			if wantErr != nil {
+				require.ErrorIs(t, err, wantErr)
+				assert.Nil(t, res)
+			} else {
+				require.NoError(t, err)
+				require.NotNil(t, res)
+				assert.Equal(t, test.statuses[len(test.statuses)-1], res.StatusCode)
+			}
+
+			require.Len(t, bodies, len(test.statuses))
+			for i, want := range test.wantClosed {
+				assert.Equal(t, want, bodies[i].closed, "body of attempt %d", i)
+			}
+		})
+	}
+}
