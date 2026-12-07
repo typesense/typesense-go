@@ -385,3 +385,31 @@ func TestSingleCollectionSearchRAG(t *testing.T) {
 		},
 	}, res)
 }
+
+func TestDocumentsImportLargeResponseLine(t *testing.T) {
+	largeDoc := strings.Repeat("a", 70*1024)
+	server, client := newTestServerAndClient(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/collections/companies/documents/import", r.URL.Path)
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte(`{"success":false,"error":"Field is invalid","document":"` + largeDoc + `"}` + "\n" + `{"success":true,"id":"2"}` + "\n"))
+	})
+	defer server.Close()
+
+	docs := []interface{}{
+		map[string]interface{}{"id": "1", "body": largeDoc},
+		map[string]interface{}{"id": "2", "body": "ok"},
+	}
+	res, err := client.Collection("companies").Documents().Import(context.Background(), docs, &api.ImportDocumentsParams{
+		ReturnDoc: pointer.True(),
+	})
+
+	assert.NoError(t, err)
+	if assert.Len(t, res, 2) {
+		assert.False(t, res[0].Success)
+		assert.Equal(t, "Field is invalid", res[0].Error)
+		assert.Equal(t, largeDoc, res[0].Document)
+		assert.True(t, res[1].Success)
+		assert.Equal(t, "2", res[1].Id)
+	}
+}
