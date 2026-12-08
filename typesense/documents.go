@@ -232,17 +232,28 @@ func (d *documents) Import(ctx context.Context, documents []interface{}, params 
 	defer response.Close()
 
 	var result []*api.ImportDocumentResponse
-	scanner := bufio.NewScanner(response)
-	scanner.Split(bufio.ScanLines)
-	for scanner.Scan() {
-		var docResult *api.ImportDocumentResponse
-		if err := json.Unmarshal(scanner.Bytes(), &docResult); err != nil {
-			return result, fmt.Errorf("failed to decode result: %w", err)
+	reader := bufio.NewReader(response)
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		// ReadBytes also returns the bytes read before an error, so decode them first.
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 {
+			var docResult *api.ImportDocumentResponse
+			if err := json.Unmarshal(trimmed, &docResult); err == nil {
+				result = append(result, docResult)
+			} else if readErr == nil || errors.Is(readErr, io.EOF) {
+				return result, fmt.Errorf("failed to decode result: %w", err)
+			}
 		}
-		result = append(result, docResult)
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return result, readErr
+		}
 	}
 
-	return result, scanner.Err()
+	return result, nil
 }
 
 // Import documents into a collection.
