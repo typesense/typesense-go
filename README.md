@@ -8,6 +8,16 @@
 
 Go client for the Typesense API: https://github.com/typesense/typesense
 
+[Typesense](https://typesense.org) is an open source search engine for developers and AI agents. It combines typo-tolerant keyword search with vector, semantic, hybrid, and geo search through one REST API. The quickest way to get a server is [Typesense Cloud](https://cloud.typesense.org), which runs it as a managed cluster. The server is open source, so you can also self-host it.
+
+## Documentation
+
+- [Typesense API reference](https://typesense.org/docs/latest/api/): every endpoint, with Go examples.
+- [Go client reference](https://pkg.go.dev/github.com/typesense/typesense-go/v4/typesense): the generated reference for this package on pkg.go.dev.
+- [Build a search application](https://typesense.org/docs/guide/building-a-search-application.html): a walk-through from creating a collection to the first search.
+- [llms.txt](https://typesense.org/docs/llms.txt): an index of the documentation for LLMs and coding agents. [llms-full.txt](https://typesense.org/docs/llms-full.txt) has the whole documentation in one file.
+- Markdown with only Go samples: on docs pages that have code samples, replace `.html` with `.go.md`, for example [search.go.md](https://typesense.org/docs/latest/api/search.go.md).
+
 ## Installation
 
 ```
@@ -16,9 +26,25 @@ go get github.com/typesense/typesense-go/v4/typesense
 
 typesense-go v4 supports Typesense Server 30.2. To upgrade from v3, follow the [migration guide](MIGRATION.md).
 
+## Get a Typesense server
+
+To use this client you need a Typesense host and an API key.
+
+- **Typesense Cloud:** a managed cluster, with no servers to run or upgrade. [Create a cluster](https://cloud.typesense.org), then generate API keys from the cluster's page. Your nodes look like `xxx.a1.typesense.net`, on port `443` over `https`. A new account can start with a free-tier cluster.
+- **Self-hosted:** run the open source server on your own infrastructure. With Docker:
+
+  ```shell
+  docker run -p 127.0.0.1:8108:8108 -v "$(pwd)/typesense-data:/data" typesense/typesense:30.2 \
+    --data-dir /data --api-key=xyz --enable-cors
+  ```
+
+  Your node is then `localhost`, on port `8108` over `http`. See the [installation guide](https://typesense.org/docs/guide/install-typesense.html) for packages and binaries.
+
+Both run the same server and API, so this client works the same with either.
+
 ## Usage
 
-Import the the package into your code :
+Import the package into your code:
 
 ```go
 import "github.com/typesense/typesense-go/v4/typesense"
@@ -28,8 +54,8 @@ Create new client:
 
 ```go
 client := typesense.NewClient(
-	    typesense.WithServer("http://localhost:8108"),
-	    typesense.WithAPIKey("<API_KEY>"))
+	typesense.WithServer("https://xxx.a1.typesense.net:443"), // local server: "http://localhost:8108"
+	typesense.WithAPIKey("YOUR_API_KEY"))
 ```
 
 New client with advanced configuration options (see godoc):
@@ -257,8 +283,8 @@ Import an array of documents:
 	documents := []interface{}{
 		struct {
 			ID           string `json:"id"`
-			CompanyName  string `json:"companyName"`
-			NumEmployees int    `json:"numEmployees"`
+			CompanyName  string `json:"company_name"`
+			NumEmployees int    `json:"num_employees"`
 			Country      string `json:"country"`
 		}{
 			ID:           "123",
@@ -652,6 +678,27 @@ client.Metrics().Retrieve(context.Background())
 ```go
 client.Stats().Retrieve(context.Background())
 ```
+
+## Using Typesense with AI coding agents
+
+Coding agents write better Typesense code when they read the current docs instead of relying on training data.
+
+- Add this to your project's `AGENTS.md` (or `CLAUDE.md`, `.cursor/rules`, or your agent's equivalent):
+
+  ```markdown
+  This project uses Typesense through the github.com/typesense/typesense-go/v4 Go client (https://github.com/typesense/typesense-go).
+  - Docs index for agents: https://typesense.org/docs/llms.txt
+  - Go examples: on Typesense docs pages that have code samples, replace .html with .go.md, e.g. https://typesense.org/docs/latest/api/search.go.md
+  - Use a search-only API key in any client-side code; keep the admin key on the server.
+  ```
+
+- If you use Typesense Cloud, connect your agent to the [Typesense Cloud MCP server](https://typesense.org/docs/guide/typesense-cloud/mcp-server.html) so it can create clusters and collections, import and search data, and manage API keys, within the permissions you grant when you connect it. In Claude Code, add the server:
+
+  ```shell
+  claude mcp add --transport http typesense-cloud https://cloud.typesense.org/mcp/v1
+  ```
+
+  Then open a new Claude Code session, run `/mcp`, select `typesense-cloud`, and choose Authenticate. The guide covers Codex, Cursor, VS Code, ChatGPT, and other MCP clients.
 
 ## Contributing
 
