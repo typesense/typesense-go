@@ -95,8 +95,9 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 
 		response, err := a.client.Do(req)
 
-		// return early if request is aborted
-		if errors.Is(err, context.Canceled) {
+		// return early if the request is aborted or its context is done, which
+		// says nothing about the health of the node
+		if errors.Is(err, context.Canceled) || (err != nil && req.Context().Err() != nil) {
 			return nil, err
 		}
 
