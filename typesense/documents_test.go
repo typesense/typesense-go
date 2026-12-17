@@ -385,3 +385,60 @@ func TestSingleCollectionSearchRAG(t *testing.T) {
 		},
 	}, res)
 }
+
+func TestDocumentsImportKeepsResultsReadBeforeError(t *testing.T) {
+	tests := []struct {
+		name    string
+		body    string
+		results int
+	}{
+		{"complete last line", `{"success":true,"id":"1"}` + "\n" + `{"success":true,"id":"2"}`, 2},
+		{"truncated last line", `{"success":true,"id":"1"}` + "\n" + `{"success":tr`, 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server, client := newTestServerAndClient(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(tt.body))
+				w.(http.Flusher).Flush()
+				// Drop the connection before the chunked response is terminated.
+				panic(http.ErrAbortHandler)
+			})
+			defer server.Close()
+
+			docs := []interface{}{createNewDocument("1"), createNewDocument("2")}
+			res, err := client.Collection("companies").Documents().Import(context.Background(), docs, &api.ImportDocumentsParams{})
+
+			assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			assert.Len(t, res, tt.results)
+		})
+	}
+}
+
+func TestDocumentsImportLargeResponseLine(t *testing.T) {
+	largeDoc := strings.Repeat("a", 70*1024)
+	server, client := newTestServerAndClient(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/collections/companies/documents/import", r.URL.Path)
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte(`{"success":false,"error":"Field is invalid","document":"` + largeDoc + `"}` + "\n" + `{"success":true,"id":"2"}` + "\n"))
+	})
+	defer server.Close()
+
+	docs := []interface{}{
+		map[string]interface{}{"id": "1", "body": largeDoc},
+		map[string]interface{}{"id": "2", "body": "ok"},
+	}
+	res, err := client.Collection("companies").Documents().Import(context.Background(), docs, &api.ImportDocumentsParams{
+		ReturnDoc: pointer.True(),
+	})
+
+	assert.NoError(t, err)
+	if assert.Len(t, res, 2) {
+		assert.False(t, res[0].Success)
+		assert.Equal(t, "Field is invalid", res[0].Error)
+		assert.Equal(t, largeDoc, res[0].Document)
+		assert.True(t, res[1].Success)
+		assert.Equal(t, "2", res[1].Id)
+	}
+}
