@@ -967,6 +967,12 @@ paths:
               exclude_fields:
                 description: List of fields from the document to exclude in the search result
                 type: string
+              batch_size:
+                description:
+                  Number of documents the server reads and sends per chunk of the response.
+                  A larger value speeds up the export, but the server holds each chunk in
+                  memory. The default is 100.
+                type: integer
 
       responses:
         '200':

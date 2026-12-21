@@ -338,6 +338,21 @@ func TestDocumentsExportOnHttpStatusErrorCodeReturnsError(t *testing.T) {
 	assert.NotNil(t, err)
 }
 
+func TestDocumentsExportSendsBatchSize(t *testing.T) {
+	server, client := newTestServerAndClient(func(w http.ResponseWriter, r *http.Request) {
+		validateRequestMetadata(t, r, "/collections/companies/documents/export?batch_size=2000", http.MethodGet)
+		_, _ = w.Write([]byte(`{"id":"123"}`))
+	})
+	defer server.Close()
+
+	body, err := client.Collection("companies").Documents().Export(context.Background(), &api.ExportDocumentsParams{BatchSize: pointer.Int(2000)})
+	assert.NoError(t, err)
+	defer body.Close()
+	got, err := io.ReadAll(body)
+	assert.NoError(t, err)
+	assert.Equal(t, `{"id":"123"}`, string(got))
+}
+
 func TestSingleCollectionSearchRAG(t *testing.T) {
 	server, client := newTestServerAndClient(func(w http.ResponseWriter, r *http.Request) {
 		validateRequestMetadata(t, r, "/collections/test/documents/search?conversation=true&conversation_id=123&conversation_model_id=conv-1&q=can+you+suggest", http.MethodGet)
