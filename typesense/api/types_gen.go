@@ -1926,6 +1926,7 @@ type IndexDocumentParams struct {
 
 // ExportDocumentsParams defines parameters for ExportDocuments.
 type ExportDocumentsParams struct {
+	BatchSize     *int    `form:"batch_size,omitempty" json:"batch_size,omitempty"`
 	ExcludeFields *string `form:"exclude_fields,omitempty" json:"exclude_fields,omitempty"`
 	FilterBy      *string `form:"filter_by,omitempty" json:"filter_by,omitempty"`
 	IncludeFields *string `form:"include_fields,omitempty" json:"include_fields,omitempty"`
