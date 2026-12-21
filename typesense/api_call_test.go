@@ -404,6 +404,29 @@ func TestApiCallCanAbortRequest(t *testing.T) {
 	assert.Equal(t, requestURLHistory, serverURLs[:3])
 }
 
+func TestApiCallStopsWhenTheRequestContextDeadlineExpires(t *testing.T) {
+	attempts := 0
+	client := doerFunc(func(req *http.Request) (*http.Response, error) {
+		attempts++
+		<-req.Context().Done()
+		return nil, req.Context().Err()
+	})
+	apiCall := NewAPICall(client, &ClientConfig{
+		Nodes:               []string{"http://node-0", "http://node-1"},
+		HealthcheckInterval: time.Minute,
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+
+	res, err := apiCall.Do(newHTTPRequest(t).WithContext(ctx))
+
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Nil(t, res)
+	assert.Equal(t, 1, attempts)
+	assert.True(t, apiCall.nodes[0].isHealthy)
+	assert.True(t, apiCall.nodes[1].isHealthy)
+}
+
 func TestApiCallRetryWithRequestBody(t *testing.T) {
 
 	requestURLHistory := make([]string, 0, 2)
