@@ -77,8 +77,12 @@ func (d *document[T]) Retrieve(ctx context.Context) (resp T, err error) {
 //
 // See: https://typesense.org/docs/latest/api/documents.html
 func (d *document[T]) Update(ctx context.Context, document any, params *api.DocumentIndexParameters) (resp T, err error) {
+	updateParams := &api.UpdateDocumentParams{}
+	if params != nil {
+		updateParams.DirtyValues = params.DirtyValues
+	}
 	response, err := d.apiClient.UpdateDocument(ctx,
-		d.collectionName, d.documentID, &api.UpdateDocumentParams{DirtyValues: params.DirtyValues}, document)
+		d.collectionName, d.documentID, updateParams, document)
 	if err != nil {
 		return resp, err
 	}

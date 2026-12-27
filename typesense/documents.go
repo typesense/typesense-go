@@ -118,7 +118,11 @@ func (d *documents) indexDocument(ctx context.Context, document interface{}, par
 }
 
 func (d *documents) Create(ctx context.Context, document interface{}, params *api.DocumentIndexParameters) (map[string]interface{}, error) {
-	return d.indexDocument(ctx, document, &api.IndexDocumentParams{DirtyValues: params.DirtyValues})
+	indexParams := &api.IndexDocumentParams{}
+	if params != nil {
+		indexParams.DirtyValues = params.DirtyValues
+	}
+	return d.indexDocument(ctx, document, indexParams)
 }
 
 // Update documents with conditional query.
@@ -141,7 +145,11 @@ func (d *documents) Update(ctx context.Context, updateFields interface{}, params
 }
 
 func (d *documents) Upsert(ctx context.Context, document interface{}, params *api.DocumentIndexParameters) (map[string]interface{}, error) {
-	return d.indexDocument(ctx, document, &api.IndexDocumentParams{Action: pointer.Any(api.IndexActionUpsert), DirtyValues: params.DirtyValues})
+	indexParams := &api.IndexDocumentParams{Action: pointer.Any(api.IndexActionUpsert)}
+	if params != nil {
+		indexParams.DirtyValues = params.DirtyValues
+	}
+	return d.indexDocument(ctx, document, indexParams)
 }
 
 // Delete a bunch of documents.
@@ -202,7 +210,10 @@ func (d *documents) Export(ctx context.Context, params *api.ExportDocumentsParam
 	return response.Body, nil
 }
 
-func initImportParams(params *api.ImportDocumentsParams) {
+func initImportParams(params *api.ImportDocumentsParams) *api.ImportDocumentsParams {
+	if params == nil {
+		params = &api.ImportDocumentsParams{}
+	}
 	if params.BatchSize == nil {
 		params.BatchSize = new(int)
 		*params.BatchSize = defaultImportBatchSize
@@ -210,6 +221,7 @@ func initImportParams(params *api.ImportDocumentsParams) {
 	if params.Action == nil {
 		params.Action = pointer.Any(api.IndexActionCreate)
 	}
+	return params
 }
 
 func (d *documents) Import(ctx context.Context, documents []interface{}, params *api.ImportDocumentsParams) ([]*api.ImportDocumentResponse, error) {
@@ -264,7 +276,7 @@ func (d *documents) Import(ctx context.Context, documents []interface{}, params 
 //
 // See: https://typesense.org/docs/latest/api/documents.html
 func (d *documents) ImportJsonl(ctx context.Context, body io.Reader, params *api.ImportDocumentsParams) (io.ReadCloser, error) {
-	initImportParams(params)
+	params = initImportParams(params)
 	response, err := d.apiClient.ImportDocumentsWithBody(ctx,
 		d.collectionName, params, "application/octet-stream", body)
 	if err != nil {
