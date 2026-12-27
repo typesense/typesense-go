@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -854,4 +855,39 @@ func TestApiCallClosesAFailedResponseBeforeRetrying(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "overloaded", string(body))
 	assert.Equal(t, []string{serverURLs[0], serverURLs[0]}, requestURLHistory)
+}
+
+func TestApiCallReturnsErrorOnInvalidNodeURL(t *testing.T) {
+	tests := []struct {
+		name   string
+		config *ClientConfig
+	}{
+		{
+			name:   "invalid node URL",
+			config: &ClientConfig{Nodes: []string{"://bad-url"}},
+		},
+		{
+			name:   "invalid nearest node URL",
+			config: &ClientConfig{NearestNode: "://bad-url", Nodes: []string{"http://node-a"}},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			called := false
+			apiCall := NewAPICall(
+				doerFunc(func(*http.Request) (*http.Response, error) {
+					called = true
+					return nil, errors.New("should not be called")
+				}),
+				test.config,
+			)
+
+			res, err := apiCall.Do(newHTTPRequest(t))
+			assert.Nil(t, res)
+			var urlErr *url.Error
+			require.ErrorAs(t, err, &urlErr)
+			assert.False(t, called)
+		})
+	}
 }
