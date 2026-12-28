@@ -891,3 +891,34 @@ func TestApiCallReturnsErrorOnInvalidNodeURL(t *testing.T) {
 		})
 	}
 }
+
+func TestApiCallClosesRequestBodyOnInvalidNodeURL(t *testing.T) {
+	tests := []struct {
+		name  string
+		nodes []string
+	}{
+		{"first attempt", []string{"://bad-url"}},
+		{"after dial failure", []string{"http://node-a", "://bad-url"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			apiCall := NewAPICall(doerFunc(func(r *http.Request) (*http.Response, error) {
+				// Like net/http, close the unread body on a dial failure.
+				require.NoError(t, r.Body.Close())
+				return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+			}), &ClientConfig{Nodes: test.nodes})
+
+			file := openTempFile(t, "body data")
+			req, err := http.NewRequest(http.MethodPost, "http://example.com", file)
+			require.NoError(t, err)
+
+			res, err := apiCall.Do(req)
+			assert.Nil(t, res)
+			var urlErr *url.Error
+			require.ErrorAs(t, err, &urlErr)
+			assert.Equal(t, "://bad-url", urlErr.URL)
+			_, err = file.Read(make([]byte, 1))
+			assert.ErrorIs(t, err, os.ErrClosed)
+		})
+	}
+}
