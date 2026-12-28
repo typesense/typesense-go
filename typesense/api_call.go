@@ -91,7 +91,9 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 
 		node := a.getNextNode()
 
-		replaceRequestHostname(req, node.url)
+		if err := replaceRequestHostname(req, node.url); err != nil {
+			return nil, err
+		}
 
 		response, err := a.client.Do(req)
 
@@ -226,12 +228,16 @@ func (a *APICall) initializeNodesMetadata(config *ClientConfig) {
 	}
 }
 
-func replaceRequestHostname(req *http.Request, urlToReplace string) {
-	newURL, _ := url.Parse(urlToReplace)
+func replaceRequestHostname(req *http.Request, urlToReplace string) error {
+	newURL, err := url.Parse(urlToReplace)
+	if err != nil {
+		return err
+	}
 
 	req.URL.Scheme = newURL.Scheme
 	req.URL.Host = newURL.Host
 	req.Host = newURL.Host
+	return nil
 }
 
 func setNodeHealthCheck(node *Node, isHealthy bool) {
