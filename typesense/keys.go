@@ -75,6 +75,12 @@ func (k *keys) Retrieve(ctx context.Context) ([]*api.ApiKey, error) {
 }
 
 func (k *keys) GenerateScopedSearchKey(searchKey string, params map[string]interface{}) (string, error) {
+	// The scoped key embeds the first four characters of the search key, so
+	// a shorter key cannot produce a valid scoped key.
+	if len(searchKey) < 4 {
+		return "", fmt.Errorf("searchKey must be at least 4 characters long")
+	}
+
 	paramsStr, err := json.Marshal(params)
 	if err != nil {
 		return "", err
