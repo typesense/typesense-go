@@ -457,3 +457,85 @@ func TestDocumentsImportLargeResponseLine(t *testing.T) {
 		assert.Equal(t, "2", res[1].Id)
 	}
 }
+
+func TestDocumentsNilParams(t *testing.T) {
+	t.Run("Create", func(t *testing.T) {
+		expectedDocument := createNewDocument()
+		expectedResult := createNewDocumentResponse()
+
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockAPIClient := mocks.NewMockAPIClientInterface(ctrl)
+		mockedResult := createNewDocumentResponse()
+
+		mockAPIClient.EXPECT().
+			IndexDocumentWithResponse(gomock.Not(gomock.Nil()), "companies", &api.IndexDocumentParams{}, expectedDocument).
+			Return(&api.IndexDocumentResponse{
+				JSON201: &mockedResult,
+			}, nil).
+			Times(1)
+
+		client := NewClient(WithAPIClient(mockAPIClient))
+		result, err := client.Collection("companies").Documents().Create(context.Background(), createNewDocument(), nil)
+
+		assert.NoError(t, err)
+		assert.Equal(t, expectedResult, result)
+	})
+
+	t.Run("Upsert", func(t *testing.T) {
+		expectedDocument := createNewDocument()
+		expectedResult := createNewDocumentResponse()
+
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockAPIClient := mocks.NewMockAPIClientInterface(ctrl)
+		mockedResult := createNewDocumentResponse()
+
+		mockAPIClient.EXPECT().
+			IndexDocumentWithResponse(gomock.Not(gomock.Nil()), "companies", &api.IndexDocumentParams{Action: pointer.Any(api.IndexActionUpsert)}, expectedDocument).
+			Return(&api.IndexDocumentResponse{
+				JSON201: &mockedResult,
+			}, nil).
+			Times(1)
+
+		client := NewClient(WithAPIClient(mockAPIClient))
+		result, err := client.Collection("companies").Documents().Upsert(context.Background(), createNewDocument(), nil)
+
+		assert.NoError(t, err)
+		assert.Equal(t, expectedResult, result)
+	})
+
+	t.Run("Import", func(t *testing.T) {
+		server, client := newTestServerAndClient(func(w http.ResponseWriter, r *http.Request) {
+			validateRequestMetadata(t, r, "/collections/companies/documents/import?action=create&batch_size=40", http.MethodPost)
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte(`{"success":true,"id":"1"}` + "\n"))
+		})
+		defer server.Close()
+
+		res, err := client.Collection("companies").Documents().Import(context.Background(), []interface{}{createNewDocument("1")}, nil)
+
+		assert.NoError(t, err)
+		if assert.Len(t, res, 1) {
+			assert.True(t, res[0].Success)
+			assert.Equal(t, "1", res[0].Id)
+		}
+	})
+
+	t.Run("ImportJsonl", func(t *testing.T) {
+		server, client := newTestServerAndClient(func(w http.ResponseWriter, r *http.Request) {
+			validateRequestMetadata(t, r, "/collections/companies/documents/import?action=create&batch_size=40", http.MethodPost)
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte(`{"success":true,"id":"1"}` + "\n"))
+		})
+		defer server.Close()
+
+		body, err := client.Collection("companies").Documents().ImportJsonl(context.Background(), strings.NewReader(`{"id":"1"}`+"\n"), nil)
+
+		assert.NoError(t, err)
+		defer body.Close()
+		got, err := io.ReadAll(body)
+		assert.NoError(t, err)
+		assert.Equal(t, `{"success":true,"id":"1"}`+"\n", string(got))
+	})
+}

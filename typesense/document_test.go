@@ -87,6 +87,29 @@ func TestDocumentUpdate(t *testing.T) {
 	assert.Equal(t, expectedResult, result)
 }
 
+func TestDocumentUpdateWithNilParams(t *testing.T) {
+	expectedDocument := createNewDocument()
+	expectedResult := createNewDocumentResponse()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	mockAPIClient := mocks.NewMockAPIClientInterface(ctrl)
+	mockedResult := createNewDocumentResponse()
+
+	notNil := gomock.Not(gomock.Nil())
+	mockAPIClient.EXPECT().
+		UpdateDocument(notNil, "companies", "123", &api.UpdateDocumentParams{}, expectedDocument).
+		Return(createResponse(200, "", mockedResult), nil).
+		Times(1)
+
+	client := NewClient(WithAPIClient(mockAPIClient))
+	document := createNewDocument()
+	result, err := client.Collection("companies").Document("123").Update(context.Background(), document, nil)
+
+	assert.Nil(t, err)
+	assert.Equal(t, expectedResult, result)
+}
+
 func TestDocumentUpdateOnApiClientErrorReturnsError(t *testing.T) {
 	expectedDocument := createNewDocument()
 
