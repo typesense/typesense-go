@@ -648,13 +648,17 @@ func TestApiCallReturnsTheDialErrorWhenEveryNodeRefusesAnUnreplayableBody(t *tes
 	assert.ErrorIs(t, err, os.ErrClosed)
 }
 
+func connectionRefusedError() *net.OpError {
+	return &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+}
+
 func TestApiCallDoesNotFailOverAPartlyReadBodyOnADialError(t *testing.T) {
 	hosts := make([]string, 0, 2)
 	apiCall := NewAPICall(
 		doerFunc(func(r *http.Request) (*http.Response, error) {
 			hosts = append(hosts, r.URL.Host)
 			_, _ = r.Body.Read(make([]byte, 4))
-			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+			return nil, connectionRefusedError()
 		}),
 		&ClientConfig{Nodes: []string{"http://node-a", "http://node-b"}},
 	)
@@ -888,6 +892,38 @@ func TestApiCallReturnsErrorOnInvalidNodeURL(t *testing.T) {
 			var urlErr *url.Error
 			require.ErrorAs(t, err, &urlErr)
 			assert.False(t, called)
+		})
+	}
+}
+
+func TestApiCallClosesRequestBodyOnInvalidNodeURL(t *testing.T) {
+	const invalidURL = "://bad-url"
+	tests := []struct {
+		name  string
+		nodes []string
+	}{
+		{"first attempt", []string{invalidURL}},
+		{"after dial failure", []string{"http://node-a", invalidURL}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			apiCall := NewAPICall(doerFunc(func(r *http.Request) (*http.Response, error) {
+				// Like net/http, close the unread body on a dial failure.
+				require.NoError(t, r.Body.Close())
+				return nil, connectionRefusedError()
+			}), &ClientConfig{Nodes: test.nodes})
+
+			file := openTempFile(t, "body data")
+			req, err := http.NewRequest(http.MethodPost, "http://example.com", file)
+			require.NoError(t, err)
+
+			res, err := apiCall.Do(req)
+			assert.Nil(t, res)
+			var urlErr *url.Error
+			require.ErrorAs(t, err, &urlErr)
+			assert.Equal(t, invalidURL, urlErr.URL)
+			_, err = file.Read(make([]byte, 1))
+			assert.ErrorIs(t, err, os.ErrClosed)
 		})
 	}
 }

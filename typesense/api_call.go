@@ -92,6 +92,8 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 		node := a.getNextNode()
 
 		if err := replaceRequestHostname(req, node.url); err != nil {
+			// We return before the transport can close the request body.
+			closeRequestBody(req)
 			return nil, err
 		}
 
@@ -127,6 +129,12 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 	}
 
 	return lastResponse, lastError
+}
+
+func closeRequestBody(req *http.Request) {
+	if req.Body != nil {
+		_ = req.Body.Close()
+	}
 }
 
 func closeResponseBody(res *http.Response) {
