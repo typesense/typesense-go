@@ -175,3 +175,13 @@ func TestKeysGenerateScopedSearchKey(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, scopedKey, scopedSearchKey)
 }
+
+func TestKeysGenerateScopedSearchKeyShortKey(t *testing.T) {
+	for _, searchKey := range []string{"", "a", "abc"} {
+		scopedKey, err := (&keys{}).GenerateScopedSearchKey(searchKey, map[string]interface{}{
+			"filter_by": "company_id:124",
+		})
+		assert.Error(t, err)
+		assert.Empty(t, scopedKey)
+	}
+}
