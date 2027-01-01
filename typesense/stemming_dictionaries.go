@@ -54,6 +54,7 @@ func (s *stemmingDictionaries) Upsert(ctx context.Context, dictionaryId string, 
 	if err != nil {
 		return nil, err
 	}
+	defer response.Close()
 
 	var result []*api.StemmingDictionaryWord
 	jsonDecoder := json.NewDecoder(response)
