@@ -106,6 +106,9 @@ func (s *stemmingDictionaries) Retrieve(ctx context.Context) (*api.ListStemmingD
 		return nil, err
 	}
 	if response.JSON200 == nil {
+		if response.StatusCode() != http.StatusOK {
+			return nil, &HTTPError{Status: response.StatusCode(), Body: response.Body}
+		}
 		emptySlice := make([]string, 0)
 		return &api.ListStemmingDictionariesResponse{
 			JSON200: &struct {
