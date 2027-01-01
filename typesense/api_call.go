@@ -114,11 +114,9 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 			if unreplayable != nil && !unreplayable.resendAfter(err) {
 				break
 			}
-			if numTries+1 < a.numRetriesPerRequest {
-				// The next attempt may need the connection this unread body holds.
-				closeResponseBody(response)
+			if err := a.waitBeforeRetry(req, response, numTries); err != nil {
+				return nil, err
 			}
-			time.Sleep(a.retryInterval)
 			continue
 		} else if response.StatusCode >= 1 && response.StatusCode <= 499 {
 			// Treat any status code > 0 and < 500 to be an indication that node is healthy
@@ -129,6 +127,33 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 	}
 
 	return lastResponse, lastError
+}
+
+// waitBeforeRetry releases the failed response and waits retryInterval before
+// the next attempt, giving up as soon as the request context is done. It does
+// nothing after the final attempt.
+func (a *APICall) waitBeforeRetry(req *http.Request, response *http.Response, numTries int) error {
+	if numTries+1 >= a.numRetriesPerRequest {
+		return nil
+	}
+	// The next attempt may need the connection this unread body holds.
+	closeResponseBody(response)
+	return sleepContext(req.Context(), a.retryInterval)
+}
+
+// sleepContext waits for d or until ctx is done, in which case it returns ctx.Err().
+func sleepContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func closeRequestBody(req *http.Request) {

@@ -927,3 +927,45 @@ func TestApiCallClosesRequestBodyOnInvalidNodeURL(t *testing.T) {
 		})
 	}
 }
+
+func TestApiCallDoesNotSleepAfterTheLastFailedAttempt(t *testing.T) {
+	client := doerFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("connection refused")
+	})
+	apiCall := NewAPICall(client, &ClientConfig{
+		Nodes:               []string{"http://node-0", "http://node-1"},
+		HealthcheckInterval: time.Minute,
+		RetryInterval:       time.Second,
+	})
+
+	start := time.Now()
+	res, err := apiCall.Do(newHTTPRequest(t))
+
+	assert.Error(t, err)
+	assert.Nil(t, res)
+	// two attempts: one wait between them, none after the last
+	assert.Less(t, time.Since(start), 1500*time.Millisecond)
+}
+
+func TestApiCallStopsWaitingBetweenRetriesWhenTheContextIsDone(t *testing.T) {
+	attempts := 0
+	client := doerFunc(func(*http.Request) (*http.Response, error) {
+		attempts++
+		return nil, errors.New("connection refused")
+	})
+	apiCall := NewAPICall(client, &ClientConfig{
+		Nodes:               []string{"http://node-0", "http://node-1"},
+		HealthcheckInterval: time.Minute,
+		RetryInterval:       time.Minute,
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	res, err := apiCall.Do(newHTTPRequest(t).WithContext(ctx))
+
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Nil(t, res)
+	assert.Equal(t, 1, attempts)
+	assert.Less(t, time.Since(start), 5*time.Second)
+}
