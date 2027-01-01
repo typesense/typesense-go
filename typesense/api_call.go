@@ -117,8 +117,12 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 			if numTries+1 < a.numRetriesPerRequest {
 				// The next attempt may need the connection this unread body holds.
 				closeResponseBody(response)
+				// Wait before the next attempt, but give up as soon as the
+				// request context is done. No wait after the final attempt.
+				if err := sleepContext(req.Context(), a.retryInterval); err != nil {
+					return nil, err
+				}
 			}
-			time.Sleep(a.retryInterval)
 			continue
 		} else if response.StatusCode >= 1 && response.StatusCode <= 499 {
 			// Treat any status code > 0 and < 500 to be an indication that node is healthy
@@ -129,6 +133,21 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 	}
 
 	return lastResponse, lastError
+}
+
+// sleepContext waits for d or until ctx is done, in which case it returns ctx.Err().
+func sleepContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func closeRequestBody(req *http.Request) {
