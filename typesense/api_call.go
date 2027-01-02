@@ -14,6 +14,7 @@ import (
 )
 
 type APICall struct {
+	mu                   sync.Mutex // protects currentNodeIndex and node health metadata
 	client               circuit.HTTPRequestDoer
 	nearestNode          *Node
 	nodes                []Node
@@ -110,7 +111,7 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 			lastResponse = response
 			lastError = err
 
-			setNodeHealthCheck(node, UNHEALTHY)
+			a.setNodeHealthCheck(node, UNHEALTHY)
 			if unreplayable != nil && !unreplayable.resendAfter(err) {
 				break
 			}
@@ -123,7 +124,7 @@ func (a *APICall) Do(req *http.Request) (*http.Response, error) {
 		} else if response.StatusCode >= 1 && response.StatusCode <= 499 {
 			// Treat any status code > 0 and < 500 to be an indication that node is healthy
 			// We exclude 0 since some clients return 0 when request fails
-			setNodeHealthCheck(node, HEALTHY)
+			a.setNodeHealthCheck(node, HEALTHY)
 			return response, err
 		}
 	}
@@ -208,6 +209,9 @@ func (b *unreplayableBody) release() {
 }
 
 func (a *APICall) getNextNode() *Node {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
 	if a.nearestNode != nil && (a.nearestNode.isHealthy || a.nodeDueForHealthcheck(a.nearestNode)) {
 		return a.nearestNode
 	}
@@ -228,7 +232,7 @@ func (a *APICall) getNextNode() *Node {
 func (a *APICall) initializeNodesMetadata(config *ClientConfig) {
 	if config.NearestNode != "" {
 		a.nearestNode = &Node{index: "nearestNode", url: config.NearestNode}
-		setNodeHealthCheck(a.nearestNode, HEALTHY)
+		a.setNodeHealthCheck(a.nearestNode, HEALTHY)
 	}
 	a.nodes = make([]Node, 0, len(config.Nodes))
 	for i, v := range config.Nodes {
@@ -248,7 +252,9 @@ func replaceRequestHostname(req *http.Request, urlToReplace string) error {
 	return nil
 }
 
-func setNodeHealthCheck(node *Node, isHealthy bool) {
+func (a *APICall) setNodeHealthCheck(node *Node, isHealthy bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	node.isHealthy = isHealthy
 	node.lastAccessTimestamp = apiCallTimeNow().UnixMilli()
 }
