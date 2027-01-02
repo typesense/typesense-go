@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -710,6 +711,34 @@ func TestApiCallKeepsAFailedOverBodyOpenUntilTheNodeHasReadIt(t *testing.T) {
 type doerFunc func(*http.Request) (*http.Response, error)
 
 func (f doerFunc) Do(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestApiCallConcurrentRequests(t *testing.T) {
+	for _, nearest := range []string{"", "http://nearest"} {
+		t.Run("nearest="+nearest, func(t *testing.T) {
+			apiCall := NewAPICall(doerFunc(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: r}, nil
+			}), &ClientConfig{Nodes: []string{"http://node-a", "http://node-b"}, NearestNode: nearest})
+
+			var wg sync.WaitGroup
+			for i := 0; i < 100; i++ {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					req, err := http.NewRequest(http.MethodGet, "http://example.com", nil)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					_, err = apiCall.Do(req)
+					if err != nil {
+						t.Error(err)
+					}
+				}()
+			}
+			wg.Wait()
+		})
+	}
+}
 
 func TestApiCallTreatsStatusZeroAsAFailedAttempt(t *testing.T) {
 	tests := []struct {
